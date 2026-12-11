@@ -163,11 +163,12 @@ router.get('/assist', (req, res) => {
 });
 
 // ===== SpotSaver Routes =====
+const emailService = require('../services/emailService');
 
 // GET /spotsaver/status - Get all spots and queue
 router.get('/spotsaver/status', (req, res) => {
-    const spotsQuery = 'SELECT * FROM spots';
-    const queueQuery = 'SELECT * FROM queue ORDER BY joined_at ASC';
+    const spotsQuery = 'SELECT id, name, is_occupied, occupied_by, occupied_at FROM spots';
+    const queueQuery = "SELECT id, name, (email IS NOT NULL AND email != '') AS has_email, joined_at FROM queue ORDER BY joined_at ASC";
 
     db.query(spotsQuery, (err, spots) => {
         if (err) {
@@ -188,9 +189,15 @@ router.get('/spotsaver/status', (req, res) => {
 
 // POST /spotsaver/claim - Claim a spot
 router.post('/spotsaver/claim', (req, res) => {
-    const { spotId, name } = req.body;
-    if (!spotId || !name) {
+    const { spotId, name, email } = req.body;
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    const trimmedEmail = typeof email === 'string' ? email.trim() : '';
+
+    if (!spotId || !trimmedName) {
         return res.status(400).json({ error: 'Spot ID and name are required' });
+    }
+    if (trimmedEmail && !emailService.isValidEmail(trimmedEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address' });
     }
 
     // Check if spot is available
@@ -208,11 +215,16 @@ router.post('/spotsaver/claim', (req, res) => {
         const spot = results[0];
 
         // Claim the spot
-        const updateQuery = 'UPDATE spots SET is_occupied = TRUE, occupied_by = ?, occupied_at = NOW() WHERE id = ?';
-        db.query(updateQuery, [name, spotId], (err, results) => {
+        const updateQuery = 'UPDATE spots SET is_occupied = TRUE, occupied_by = ?, occupied_at = NOW(), email = ? WHERE id = ?';
+        db.query(updateQuery, [trimmedName, trimmedEmail || null, spotId], (err) => {
             if (err) {
                 console.error('Error claiming spot:', err);
                 return res.status(500).json({ error: 'Server error' });
+            }
+
+            if (trimmedEmail) {
+                emailService.sendSpotClaimedEmail(trimmedEmail, spot.name)
+                    .catch(mailErr => console.error('Email send error:', mailErr));
             }
 
             res.json({ success: true });
@@ -227,27 +239,57 @@ router.post('/spotsaver/release', (req, res) => {
         return res.status(400).json({ error: 'Spot ID is required' });
     }
 
-    // Release the spot
-    const releaseQuery = 'UPDATE spots SET is_occupied = FALSE, occupied_by = NULL, occupied_at = NULL WHERE id = ?';
-    db.query(releaseQuery, [spotId], (err, results) => {
+    const getSpotQuery = 'SELECT id, name FROM spots WHERE id = ?';
+    db.query(getSpotQuery, [spotId], (err, spotResults) => {
         if (err) {
-            console.error('Error releasing spot:', err);
+            console.error('Error fetching spot:', err);
             return res.status(500).json({ error: 'Server error' });
         }
+        if (spotResults.length === 0) {
+            return res.status(404).json({ error: 'Spot not found' });
+        }
 
-        res.json({ success: true });
+        const spot = spotResults[0];
+
+        // Release the spot
+        const releaseQuery = 'UPDATE spots SET is_occupied = FALSE, occupied_by = NULL, occupied_at = NULL, email = NULL WHERE id = ?';
+        db.query(releaseQuery, [spotId], (err) => {
+            if (err) {
+                console.error('Error releasing spot:', err);
+                return res.status(500).json({ error: 'Server error' });
+            }
+
+            // Notify the first person in the queue if they provided an email
+            const queueQuery = 'SELECT email FROM queue ORDER BY joined_at ASC LIMIT 1';
+            db.query(queueQuery, (queueErr, queueResults) => {
+                if (queueErr) {
+                    console.error('Error fetching queue:', queueErr);
+                } else if (queueResults.length > 0 && queueResults[0].email) {
+                    emailService.sendSpotAvailableEmail(queueResults[0].email, spot.name)
+                        .catch(mailErr => console.error('Email send error:', mailErr));
+                }
+            });
+
+            res.json({ success: true });
+        });
     });
 });
 
 // POST /spotsaver/queue - Join queue
 router.post('/spotsaver/queue', (req, res) => {
-    const { name } = req.body;
-    if (!name) {
+    const { name, email } = req.body;
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    const trimmedEmail = typeof email === 'string' ? email.trim() : '';
+
+    if (!trimmedName) {
         return res.status(400).json({ error: 'Name is required' });
     }
+    if (trimmedEmail && !emailService.isValidEmail(trimmedEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address' });
+    }
 
-    const query = 'INSERT INTO queue (name) VALUES (?)';
-    db.query(query, [name], (err, results) => {
+    const query = 'INSERT INTO queue (name, email) VALUES (?, ?)';
+    db.query(query, [trimmedName, trimmedEmail || null], (err, results) => {
         if (err) {
             console.error('Error joining queue:', err);
             return res.status(500).json({ error: 'Server error' });

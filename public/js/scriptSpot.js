@@ -4,9 +4,11 @@ const API_BASE = '/spotsaver';
 const spotsContainer = document.getElementById('spots-container');
 const queueList = document.getElementById('queue-list');
 const usernameInput = document.getElementById('username-input');
+const emailInput = document.getElementById('email-input');
 const joinQueueBtn = document.getElementById('join-queue-btn');
 const claimModal = document.getElementById('claim-modal');
 const claimNameInput = document.getElementById('claim-name-input');
+const claimEmailInput = document.getElementById('claim-email-input');
 const confirmClaimBtn = document.getElementById('confirm-claim-btn');
 const cancelClaimBtn = document.getElementById('cancel-claim-btn');
 
@@ -77,9 +79,10 @@ function renderQueue(queue) {
 
         const date = new Date(item.joined_at);
         const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const emailBadge = item.has_email ? ' ✉️' : '';
 
         li.innerHTML = `
-            <span class="name">${item.name}</span>
+            <span class="name">${item.name}${emailBadge}</span>
             <div style="display:flex; align-items:center;">
                 <span class="time">${timeStr}</span>
                 <button class="delete-btn" onclick="leaveQueue(${item.id})">&times;</button>
@@ -90,18 +93,19 @@ function renderQueue(queue) {
 }
 
 // Actions
-async function claimSpot(spotId, name) {
+async function claimSpot(spotId, name, email) {
     try {
         const res = await fetch(`${API_BASE}/claim`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ spotId, name })
+            body: JSON.stringify({ spotId, name, email })
         });
         if (res.ok) {
             fetchData();
             closeClaimModal();
         } else {
-            alert('Failed to claim spot');
+            const data = await res.json().catch(() => ({}));
+            alert(data.error || 'Failed to claim spot');
         }
     } catch (error) {
         console.error(error);
@@ -129,15 +133,21 @@ async function joinQueue() {
         return;
     }
 
+    const email = emailInput.value.trim();
+
     try {
         const res = await fetch(`${API_BASE}/queue`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name })
+            body: JSON.stringify({ name, email })
         });
         if (res.ok) {
             usernameInput.value = '';
+            emailInput.value = '';
             fetchData();
+        } else {
+            const data = await res.json().catch(() => ({}));
+            alert(data.error || 'Failed to join queue');
         }
     } catch (error) {
         console.error(error);
@@ -170,15 +180,17 @@ function closeClaimModal() {
     claimModal.classList.add('hidden');
     currentSpotToClaim = null;
     claimNameInput.value = '';
+    claimEmailInput.value = '';
 }
 
 // Event Listeners
 joinQueueBtn.addEventListener('click', joinQueue);
 confirmClaimBtn.addEventListener('click', () => {
     const name = claimNameInput.value.trim();
+    const email = claimEmailInput.value.trim();
 
     if (name && currentSpotToClaim) {
-        claimSpot(currentSpotToClaim, name);
+        claimSpot(currentSpotToClaim, name, email);
     }
 });
 cancelClaimBtn.addEventListener('click', closeClaimModal);
