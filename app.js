@@ -5,7 +5,7 @@ const cors = require('cors');
 const mysql = require('mysql2');
 const path = require('path');
 const app = express();
- // Import the chatbot router
+// Import the chatbot router
 
 // Middleware
 app.use(cors());

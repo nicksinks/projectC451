@@ -4,29 +4,17 @@ const API_BASE = '/spotsaver';
 const spotsContainer = document.getElementById('spots-container');
 const queueList = document.getElementById('queue-list');
 const usernameInput = document.getElementById('username-input');
-const phoneInput = document.getElementById('phone-input');
+const emailInput = document.getElementById('email-input');
 const joinQueueBtn = document.getElementById('join-queue-btn');
 const claimModal = document.getElementById('claim-modal');
 const claimNameInput = document.getElementById('claim-name-input');
-const claimPhoneInput = document.getElementById('claim-phone-input');
-const claimNotifyTimeout = document.getElementById('claim-notify-timeout');
+const claimEmailInput = document.getElementById('claim-email-input');
 const confirmClaimBtn = document.getElementById('confirm-claim-btn');
 const cancelClaimBtn = document.getElementById('cancel-claim-btn');
-const notifyAvailableCheckbox = document.getElementById('notify-available');
-const notifyTimeoutCheckbox = document.getElementById('notify-timeout');
-const settingsToggle = document.getElementById('settings-toggle');
-const settingsContent = document.getElementById('settings-content');
-const testSmsBtn = document.getElementById('test-sms-btn');
-const testPhoneInput = document.getElementById('test-phone-input');
 
 let currentSpotToClaim = null;
 
-// Settings toggle
-settingsToggle.addEventListener('click', () => {
-    settingsContent.classList.toggle('open');
-    const icon = settingsToggle.querySelector('.toggle-icon');
-    icon.textContent = settingsContent.classList.contains('open') ? '▲' : '▼';
-});
+
 
 // Fetch Data
 async function fetchData() {
@@ -91,10 +79,10 @@ function renderQueue(queue) {
 
         const date = new Date(item.joined_at);
         const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const hasPhone = item.phone_number ? '📱' : '';
+        const emailBadge = item.has_email ? ' ✉️' : '';
 
         li.innerHTML = `
-            <span class="name">${item.name} ${hasPhone}</span>
+            <span class="name">${item.name}${emailBadge}</span>
             <div style="display:flex; align-items:center;">
                 <span class="time">${timeStr}</span>
                 <button class="delete-btn" onclick="leaveQueue(${item.id})">&times;</button>
@@ -105,18 +93,19 @@ function renderQueue(queue) {
 }
 
 // Actions
-async function claimSpot(spotId, name, phoneNumber, notifyOnTimeout) {
+async function claimSpot(spotId, name, email) {
     try {
         const res = await fetch(`${API_BASE}/claim`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ spotId, name, phoneNumber, notifyOnTimeout })
+            body: JSON.stringify({ spotId, name, email })
         });
         if (res.ok) {
             fetchData();
             closeClaimModal();
         } else {
-            alert('Failed to claim spot');
+            const data = await res.json().catch(() => ({}));
+            alert(data.error || 'Failed to claim spot');
         }
     } catch (error) {
         console.error(error);
@@ -144,19 +133,21 @@ async function joinQueue() {
         return;
     }
 
-    const phoneNumber = phoneInput.value.trim();
-    const notifyOnAvailable = notifyAvailableCheckbox.checked;
+    const email = emailInput.value.trim();
 
     try {
         const res = await fetch(`${API_BASE}/queue`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, phoneNumber, notifyOnAvailable })
+            body: JSON.stringify({ name, email })
         });
         if (res.ok) {
             usernameInput.value = '';
-            phoneInput.value = '';
+            emailInput.value = '';
             fetchData();
+        } else {
+            const data = await res.json().catch(() => ({}));
+            alert(data.error || 'Failed to join queue');
         }
     } catch (error) {
         console.error(error);
@@ -176,39 +167,7 @@ window.leaveQueue = async function (id) {
     }
 };
 
-// Test SMS
-testSmsBtn.addEventListener('click', async () => {
-    const phoneNumber = testPhoneInput.value.trim();
-    if (!phoneNumber) {
-        alert('Please enter a phone number to test');
-        return;
-    }
 
-    try {
-        testSmsBtn.disabled = true;
-        testSmsBtn.textContent = 'Sending...';
-
-        const res = await fetch(`${API_BASE}/notifications/test`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phoneNumber })
-        });
-
-        const result = await res.json();
-
-        if (result.success) {
-            alert('✅ Test SMS sent successfully! Check your phone.');
-        } else {
-            alert(`❌ Failed to send SMS: ${result.error || result.message}`);
-        }
-    } catch (error) {
-        alert('❌ Error sending test SMS');
-        console.error(error);
-    } finally {
-        testSmsBtn.disabled = false;
-        testSmsBtn.textContent = 'Test SMS';
-    }
-});
 
 // Modal Logic
 function openClaimModal(spotId) {
@@ -221,19 +180,17 @@ function closeClaimModal() {
     claimModal.classList.add('hidden');
     currentSpotToClaim = null;
     claimNameInput.value = '';
-    claimPhoneInput.value = '';
-    claimNotifyTimeout.checked = false;
+    claimEmailInput.value = '';
 }
 
 // Event Listeners
 joinQueueBtn.addEventListener('click', joinQueue);
 confirmClaimBtn.addEventListener('click', () => {
     const name = claimNameInput.value.trim();
-    const phoneNumber = claimPhoneInput.value.trim();
-    const notifyOnTimeout = claimNotifyTimeout.checked;
+    const email = claimEmailInput.value.trim();
 
     if (name && currentSpotToClaim) {
-        claimSpot(currentSpotToClaim, name, phoneNumber, notifyOnTimeout);
+        claimSpot(currentSpotToClaim, name, email);
     }
 });
 cancelClaimBtn.addEventListener('click', closeClaimModal);
